@@ -1,0 +1,902 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>交互式3D粒子系统 - 手势控制</title>
+    <style>
+        /* ===== 基础样式 ===== */
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { 
+            margin: 0;
+            width: 100vw;
+            height: 100vh; /* 确保高度填满屏幕 */
+            overflow: hidden; 
+            background: linear-gradient(135deg, #0a0a0a 0%, #1a0a1a 100%);
+            font-family: 'Segoe UI', 'Microsoft YaHei', sans-serif; 
+            color: white;
+        }
+        
+        /* ===== 3D 画布容器 ===== */
+        #canvas-container { 
+            position: fixed; 
+            top: 0; 
+            left: 0; 
+            width: 100%; 
+            height: 100%; 
+            z-index: 1; 
+        }
+        
+        /* ===== 摄像头预览窗口 ===== */
+        #video-container { 
+            position: fixed; 
+            bottom: 20px; 
+            right: 20px; 
+            width: 200px; 
+            height: 150px; 
+            z-index: 3; 
+            border-radius: 15px; 
+            overflow: hidden; 
+            border: 2px solid rgba(0, 210, 255, 0.3); 
+            transform: scaleX(-1);
+            box-shadow: 0 10px 40px rgba(0, 210, 255, 0.2);
+            background: #000;
+            transition: all 0.3s ease;
+        }
+        #video-container:hover { 
+            transform: scaleX(-1) scale(1.05); 
+            box-shadow: 0 15px 50px rgba(0, 210, 255, 0.4);
+        }
+        video { width: 100%; height: 100%; object-fit: cover; }
+        
+        /* ===== 控制面板 ===== */
+        #ui-panel {
+            position: fixed; 
+            top: 20px; 
+            left: 20px; 
+            z-index: 10;
+            background: rgba(15, 15, 25, 0.85); 
+            backdrop-filter: blur(20px) saturate(180%);
+            -webkit-backdrop-filter: blur(20px) saturate(180%);
+            padding: 28px; 
+            border-radius: 20px; 
+            width: 320px;
+            box-shadow: 0 15px 50px rgba(0,0,0,0.5), 0 0 1px rgba(255,255,255,0.1); 
+            border: 1px solid rgba(255,255,255,0.1);
+            transition: all 0.3s ease;
+        }
+        #ui-panel:hover { 
+            background: rgba(20, 20, 30, 0.9); 
+            box-shadow: 0 20px 60px rgba(0,0,0,0.6);
+        }
+        
+        h2 { 
+            margin-bottom: 25px; 
+            font-size: 22px; 
+            font-weight: 700;
+            background: linear-gradient(120deg, #00d2ff, #3a7bd5, #ff00d4);
+            -webkit-background-clip: text;
+            -webkit-text-fill-color: transparent;
+            letter-spacing: 1.5px;
+            text-align: center;
+        }
+
+        .control-group { margin-bottom: 22px; }
+        
+        label { 
+            display: block; 
+            margin-bottom: 10px; 
+            font-size: 12px; 
+            color: #aaa; 
+            font-weight: 600; 
+            text-transform: uppercase;
+            letter-spacing: 1px;
+        }
+        
+        /* 自定义下拉框 */
+        select {
+            width: 100%; 
+            padding: 14px 16px; 
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.15); 
+            border-radius: 12px;
+            color: white; 
+            outline: none; 
+            cursor: pointer; 
+            font-size: 14px;
+            transition: all 0.2s;
+            font-weight: 500;
+        }
+        select:hover { 
+            background: rgba(255,255,255,0.1); 
+            border-color: rgba(0, 210, 255, 0.5);
+            box-shadow: 0 0 15px rgba(0, 210, 255, 0.2);
+        }
+        select:focus {
+            border-color: #00d2ff;
+            box-shadow: 0 0 20px rgba(0, 210, 255, 0.4);
+        }
+        select option { background: #1a1a2e; color: white; padding: 10px; }
+        
+        /* 自定义颜色选择器 */
+        .color-wrapper {
+            display: flex;
+            align-items: center;
+            background: rgba(255,255,255,0.05);
+            border-radius: 12px;
+            padding: 10px 14px;
+            border: 1px solid rgba(255,255,255,0.15);
+            transition: all 0.2s;
+        }
+        .color-wrapper:hover {
+            background: rgba(255,255,255,0.1);
+            border-color: rgba(0, 210, 255, 0.5);
+            box-shadow: 0 0 15px rgba(0, 210, 255, 0.2);
+        }
+        input[type="color"] {
+            -webkit-appearance: none;
+            border: none;
+            width: 36px;
+            height: 36px;
+            border-radius: 8px;
+            cursor: pointer;
+            padding: 0;
+            margin-right: 12px;
+            transition: transform 0.2s;
+        }
+        input[type="color"]:hover { transform: scale(1.1); }
+        input[type="color"]::-webkit-color-swatch-wrapper { padding: 0; }
+        input[type="color"]::-webkit-color-swatch { border: 2px solid rgba(255,255,255,0.3); border-radius: 8px; }
+        #color-text { 
+            color: #fff; 
+            font-family: 'Courier New', monospace; 
+            font-weight: 600;
+            font-size: 14px;
+            letter-spacing: 1px;
+        }
+        
+        /* 状态显示区域 */
+        .status-panel { 
+            margin-top: 22px; 
+            padding-top: 22px; 
+            border-top: 1px solid rgba(255,255,255,0.15); 
+            font-size: 13px; 
+        }
+        .status-item { 
+            margin-bottom: 12px; 
+            display: flex; 
+            justify-content: space-between; 
+            align-items: center; 
+            color: #ccc;
+            padding: 8px 0;
+        }
+        .status-value { 
+            font-family: 'Courier New', monospace; 
+            color: #00d2ff; 
+            font-weight: 700;
+            font-size: 14px;
+        }
+        
+        #hand-indicator { 
+            display: inline-block;
+            width: 10px; 
+            height: 10px; 
+            border-radius: 50%; 
+            background: #ff4444; 
+            margin-right: 10px;
+            box-shadow: 0 0 10px #ff4444, inset 0 0 5px rgba(255,255,255,0.5);
+            transition: all 0.3s ease;
+            animation: pulse-red 2s infinite;
+        }
+        #hand-indicator.active { 
+            background: #00ff88; 
+            box-shadow: 0 0 15px #00ff88, inset 0 0 5px rgba(255,255,255,0.8);
+            animation: pulse-green 1.5s infinite;
+        }
+        
+        @keyframes pulse-red {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.2); opacity: 0.8; }
+        }
+        @keyframes pulse-green {
+            0%, 100% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.3); opacity: 0.7; }
+        }
+
+        /* 加载遮罩层 */
+        #loading-overlay {
+            position: fixed; 
+            top: 0; 
+            left: 0; 
+            width: 100%; 
+            height: 100%;
+            background: linear-gradient(135deg, #0a0a0a 0%, #1a0a2a 100%); 
+            z-index: 100;
+            display: flex; 
+            flex-direction: column; 
+            justify-content: center; 
+            align-items: center;
+            transition: opacity 0.6s ease;
+        }
+        .loader {
+            width: 60px; 
+            height: 60px;
+            border: 6px solid rgba(255,255,255,0.1);
+            border-top-color: #00d2ff;
+            border-bottom-color: #ff00d4;
+            border-radius: 50%;
+            display: inline-block;
+            box-sizing: border-box;
+            animation: spin 1.2s cubic-bezier(0.5, 0, 0.5, 1) infinite;
+            margin-bottom: 25px;
+        }
+        @keyframes spin { 
+            0% { transform: rotate(0deg); } 
+            100% { transform: rotate(360deg); } 
+        }
+        
+        .loading-text { 
+            color: #00d2ff; 
+            font-size: 16px; 
+            margin-top: 10px; 
+            font-weight: 500;
+            letter-spacing: 1px;
+            animation: fade 2s ease-in-out infinite;
+        }
+        @keyframes fade {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+
+        /* 性能提示 */
+        #fps-counter {
+            position: fixed;
+            top: 20px;
+            right: 20px;
+            background: rgba(0,0,0,0.7);
+            padding: 8px 12px;
+            border-radius: 8px;
+            font-size: 12px;
+            color: #00ff88;
+            font-family: 'Courier New', monospace;
+            z-index: 5;
+            border: 1px solid rgba(0,255,136,0.3);
+        }
+
+        /* 预设背景按钮 */
+        .preset-btn {
+            flex: 1;
+            padding: 8px;
+            background: rgba(255,255,255,0.05);
+            border: 1px solid rgba(255,255,255,0.1);
+            border-radius: 8px;
+            cursor: pointer;
+            font-size: 20px;
+            transition: all 0.2s;
+        }
+        .preset-btn:hover {
+            background: rgba(255,255,255,0.15);
+            transform: scale(1.1);
+            box-shadow: 0 0 15px rgba(0, 210, 255, 0.3);
+        }
+    </style>
+
+    <!-- 引入必要的库 -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/camera_utils/camera_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/control_utils/control_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/drawing_utils/drawing_utils.js" crossorigin="anonymous"></script>
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands/hands.js" crossorigin="anonymous"></script>
+</head>
+<body>
+
+    <!-- 加载界面 -->
+    <div id="loading-overlay">
+        <span class="loader"></span>
+        <div class="loading-text">正在初始化 AI 手势识别引擎...</div>
+    </div>
+
+    <!-- 3D 场景 -->
+    <div id="canvas-container"></div>
+
+    <!-- FPS 计数器 -->
+    <div id="fps-counter">FPS: --</div>
+
+    <!-- 控制面板 -->
+    <div id="ui-panel">
+        <h2>✨ 粒子控制中心</h2>
+        
+        <div class="control-group">
+            <label>📦 形状模板</label>
+            <select id="shape-selector">
+                <option value="sphere">🔮 神秘球体</option>
+                <option value="heart">❤️ 浪漫爱心</option>
+                <option value="flower">🌸 盛开花朵</option>
+                <option value="saturn">🪐 土星光环</option>
+                <option value="buddha">🧘 禅意佛像</option>
+                <option value="fireworks">🎆 绚丽烟火</option>
+                <option value="dna">🧬 DNA 螺旋</option>
+                <option value="galaxy">🌌 星系漩涡</option>
+            </select>
+        </div>
+
+        <div class="control-group">
+            <label>🎨 粒子颜色</label>
+            <div class="color-wrapper">
+                <input type="color" id="color-picker" value="#00d2ff">
+                <span id="color-text">#00D2FF</span>
+            </div>
+        </div>
+
+        <!-- 新增：背景颜色控制 -->
+        <div class="control-group">
+            <label>🌈 背景颜色</label>
+            <div class="color-wrapper">
+                <input type="color" id="bg-color-picker" value="#0a0a0a">
+                <span id="bg-color-text">#0A0A0A</span>
+            </div>
+            <!-- 预设背景 -->
+            <div style="display: flex; gap: 8px; margin-top: 10px;">
+                <button class="preset-btn" data-color="#0a0a0a" title="深空黑">🌑</button>
+                <button class="preset-btn" data-color="#1a1a2e" title="深海蓝">🌊</button>
+                <button class="preset-btn" data-color="#2d1b2e" title="紫罗兰">💜</button>
+                <button class="preset-btn" data-color="#1e2a1a" title="森林绿">🌲</button>
+                <button class="preset-btn" data-color="#2e1a1a" title="暗红棕">🍷</button>
+            </div>
+        </div>
+
+        <!-- 新增：视角回正按钮 -->
+        <div class="control-group">
+            <button id="reset-camera-btn" style="
+                width: 100%;
+                padding: 12px;
+                background: linear-gradient(135deg, rgba(0, 210, 255, 0.2), rgba(58, 123, 213, 0.2));
+                border: 1px solid rgba(0, 210, 255, 0.5);
+                border-radius: 12px;
+                color: #00d2ff;
+                font-size: 14px;
+                font-weight: 600;
+                cursor: pointer;
+                transition: all 0.3s;
+                text-transform: uppercase;
+                letter-spacing: 1px;
+            " onmouseover="this.style.background='linear-gradient(135deg, rgba(0, 210, 255, 0.4), rgba(58, 123, 213, 0.4))'; this.style.boxShadow='0 0 20px rgba(0, 210, 255, 0.5)';" 
+               onmouseout="this.style.background='linear-gradient(135deg, rgba(0, 210, 255, 0.2), rgba(58, 123, 213, 0.2))'; this.style.boxShadow='none';">
+                🎯 视角回正
+            </button>
+        </div>
+
+        <div class="status-panel">
+            <div class="status-item">
+                <span><span id="hand-indicator"></span>手势状态</span>
+                <span id="hand-status-text" class="status-value">未检测</span>
+            </div>
+            <div class="status-item">
+                <span>🎮 控制模式</span>
+                <span id="control-mode-text" class="status-value">待机</span>
+            </div>
+            <div class="status-item">
+                <span>📏 交互距离</span>
+                <span id="dist-val" class="status-value">0.00</span>
+            </div>
+            <div class="status-item">
+                <span>🔍 缩放倍率</span>
+                <span id="scale-val" class="status-value">1.0x</span>
+            </div>
+        </div>
+    </div>
+
+    <!-- 摄像头画面 -->
+    <div id="video-container">
+        <video id="video" playsinline muted autoplay></video>
+    </div>
+
+    <script>
+        // ===== 全局变量 =====
+        let scene, camera, renderer, particles, geometry, material;
+        const particleCount = 4000; // 优化：从 8000 降至 4000，提升性能
+        const positions = new Float32Array(particleCount * 3);
+        const targetPositions = new Float32Array(particleCount * 3);
+        const velocities = new Float32Array(particleCount * 3);
+        const colors = new Float32Array(particleCount * 3);
+        
+        let currentScale = 1.0;
+        let targetScale = 1.0;
+        let rotationSpeed = 0.0015;
+        let time = 0;
+
+        // 视角控制变量
+        let targetCameraX = 0;
+        let targetCameraY = 0;
+        let currentCameraX = 0;
+        let currentCameraY = 0;
+        const cameraMovementSpeed = 40;
+        const cameraDefaultZ = 35;
+
+        // FPS 计数器
+        let fps = 0;
+        let frameCount = 0;
+        let lastTime = performance.now();
+
+        const videoElement = document.getElementById('video');
+        const loadingOverlay = document.getElementById('loading-overlay');
+        const handIndicator = document.getElementById('hand-indicator');
+        const handStatusText = document.getElementById('hand-status-text');
+        const controlModeText = document.getElementById('control-mode-text');
+        const distVal = document.getElementById('dist-val');
+        const scaleVal = document.getElementById('scale-val');
+        const fpsCounter = document.getElementById('fps-counter');
+
+        // ===== 1. Three.js 初始化（高性能版）=====
+        function initThreeJS() {
+            scene = new THREE.Scene();
+            scene.fog = new THREE.FogExp2(0x0a0a0a, 0.0015);
+
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 0.1, 1000);
+            camera.position.z = cameraDefaultZ;
+
+            renderer = new THREE.WebGLRenderer({ 
+                antialias: false, // 优化：关闭抗锯齿，提升性能
+                alpha: true,
+                powerPreference: "high-performance",
+                precision: "lowp", // 优化：使用低精度着色器
+                stencil: false, // 优化：禁用模板缓冲
+                depth: true
+            });
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5)); // 优化：限制像素比为 1.5
+            document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+            geometry = new THREE.BufferGeometry();
+            
+            // 优化：批量初始化数组
+            const halfCount = particleCount * 1.5;
+            for(let i = 0; i < particleCount; i++) {
+                const i3 = i * 3;
+                // 使用更简单的初始化
+                positions[i3] = (Math.random() - 0.5) * 100;
+                positions[i3 + 1] = (Math.random() - 0.5) * 100;
+                positions[i3 + 2] = (Math.random() - 0.5) * 100;
+                
+                targetPositions[i3] = positions[i3];
+                targetPositions[i3 + 1] = positions[i3 + 1];
+                targetPositions[i3 + 2] = positions[i3 + 2];
+                
+                velocities[i3] = 0;
+                velocities[i3 + 1] = 0;
+                velocities[i3 + 2] = 0;
+                
+                // 简化颜色初始化
+                colors[i3] = 0.0;
+                colors[i3 + 1] = 0.82;
+                colors[i3 + 2] = 1.0;
+            }
+            
+            geometry.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+            geometry.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+            // 优化：使用更小的纹理
+            const getTexture = () => {
+                const canvas = document.createElement('canvas');
+                canvas.width = 8; // 从 16 降至 8
+                canvas.height = 8;
+                const ctx = canvas.getContext('2d', { alpha: true });
+                
+                ctx.imageSmoothingEnabled = false;
+                ctx.fillStyle = '#ffffff';
+                ctx.fillRect(0, 0, 8, 8);
+                
+                const texture = new THREE.Texture(canvas);
+                texture.minFilter = THREE.NearestFilter;
+                texture.magFilter = THREE.NearestFilter;
+                texture.generateMipmaps = false; // 优化：禁用 mipmap
+                texture.needsUpdate = true;
+                return texture;
+            };
+            
+            material = new THREE.PointsMaterial({
+                color: 0xffffff,
+                size: 0.25,
+                map: getTexture(),
+                transparent: true,
+                opacity: 1.0,
+                blending: THREE.NormalBlending,
+                depthWrite: false,
+                vertexColors: true,
+                sizeAttenuation: true,
+                fog: false // 优化：禁用粒子雾效计算
+            });
+
+            particles = new THREE.Points(geometry, material);
+            scene.add(particles);
+
+            updateShape('sphere');
+            
+            window.addEventListener('resize', onWindowResize, false);
+            animate();
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        // ===== 2. 形状生成算法（优化版）=====
+        // 优化：使用查找表缓存常用值
+        const PI2 = Math.PI * 2;
+        const PI_HALF = Math.PI / 2;
+
+        function getPointOnSphere() {
+            const u = Math.random(), v = Math.random();
+            const theta = PI2 * u, phi = Math.acos(2 * v - 1), r = 10;
+            const sinPhi = Math.sin(phi);
+            return { 
+                x: r * sinPhi * Math.cos(theta), 
+                y: r * sinPhi * Math.sin(theta), 
+                z: r * Math.cos(phi) 
+            };
+        }
+
+        function getPointOnHeart() {
+            const t = Math.random() * PI2, r = 0.7;
+            const sinT = Math.sin(t), cosT = Math.cos(t);
+            const x = 16 * sinT * sinT * sinT;
+            const y = 13 * cosT - 5 * Math.cos(2*t) - 2 * Math.cos(3*t) - Math.cos(4*t);
+            const z = (Math.random() - 0.5) * 6;
+            return { x: x * r, y: y * r, z: z };
+        }
+
+        function getPointOnFlower() {
+            const u = Math.random() * PI2, v = Math.random() * Math.PI;
+            const r = 5 * (1 + 0.6 * Math.sin(6 * u) * Math.sin(6 * v));
+            const sinV = Math.sin(v);
+            return { 
+                x: r * sinV * Math.cos(u) * 2, 
+                y: r * sinV * Math.sin(u) * 2, 
+                z: r * Math.cos(v) * 2 
+            };
+        }
+
+        function getPointOnSaturn() {
+            if (Math.random() > 0.35) {
+                const angle = Math.random() * PI2, dist = 13 + Math.random() * 7;
+                return { x: Math.cos(angle) * dist, y: (Math.random() - 0.5) * 0.6, z: Math.sin(angle) * dist };
+            }
+            return getPointOnSphere();
+        }
+
+        function getPointOnDNA() {
+            const t = Math.random() * 22 - 11;
+            const angle = t * 2.5;
+            const r = 4.5;
+            const strand = Math.random() > 0.5 ? Math.PI : 0;
+            return { 
+                x: Math.cos(angle + strand) * r, 
+                y: t * 2, 
+                z: Math.sin(angle + strand) * r 
+            };
+        }
+        
+        function getPointOnFireworks() {
+            const r = Math.random() * 18, theta = Math.random() * PI2, phi = Math.random() * Math.PI;
+            const sinPhi = Math.sin(phi);
+            return {
+                x: r * sinPhi * Math.cos(theta),
+                y: r * sinPhi * Math.sin(theta) - 5,
+                z: r * Math.cos(phi)
+            };
+        }
+
+        function getPointOnBuddha() {
+            const r = Math.random(); 
+            let y, rad;
+            if (r < 0.4) { 
+                y = -5 + Math.random() * 4; 
+                rad = 6 * (1 - (y + 5)/10); 
+            } else if (r < 0.8) { 
+                y = Math.random() * 5; 
+                rad = 4.5; 
+            } else { 
+                y = 6 + Math.random() * 3; 
+                rad = 2.8; 
+            }
+            const u = Math.random(), v = Math.random();
+            const theta = PI2 * u, phi = Math.acos(2 * v - 1);
+            const sinPhi = Math.sin(phi);
+            return { 
+                x: rad * sinPhi * Math.cos(theta), 
+                y: y + rad * sinPhi * Math.sin(theta), 
+                z: rad * Math.cos(phi) 
+            };
+        }
+
+        function getPointOnGalaxy() {
+            const angle = Math.random() * Math.PI * 4;
+            const radius = Math.random() * 15;
+            const height = (Math.random() - 0.5) * 3;
+            const spiralAngle = angle + radius * 0.5;
+            return {
+                x: Math.cos(spiralAngle) * radius,
+                y: height,
+                z: Math.sin(spiralAngle) * radius
+            };
+        }
+
+        function updateShape(shapeType) {
+            const generators = {
+                'heart': getPointOnHeart,
+                'flower': getPointOnFlower,
+                'saturn': getPointOnSaturn,
+                'buddha': getPointOnBuddha,
+                'fireworks': getPointOnFireworks,
+                'dna': getPointOnDNA,
+                'galaxy': getPointOnGalaxy
+            };
+            
+            const generator = generators[shapeType] || getPointOnSphere;
+            
+            for(let i = 0; i < particleCount; i++) {
+                const p = generator();
+                const i3 = i * 3;
+                targetPositions[i3] = p.x;
+                targetPositions[i3 + 1] = p.y;
+                targetPositions[i3 + 2] = p.z;
+            }
+        }
+
+        // ===== 3. 高性能动画循环 =====
+        // 优化：预计算常量
+        const SCALE_LERP = 0.08;
+        const CAMERA_LERP = 0.1;
+        const VELOCITY_FACTOR = 0.002;
+        const DAMPING = 0.95;
+        const PERTURBATION_THRESHOLD = 0.97;
+        const PERTURBATION_AMOUNT = 0.15;
+
+        function animate() {
+            requestAnimationFrame(animate);
+            time += 0.008;
+
+            // FPS 计算（每秒更新一次）
+            frameCount++;
+            const currentTime = performance.now();
+            if (currentTime >= lastTime + 1000) {
+                fps = Math.round((frameCount * 1000) / (currentTime - lastTime));
+                fpsCounter.textContent = `FPS: ${fps}`;
+                frameCount = 0;
+                lastTime = currentTime;
+            }
+
+            // 平滑缩放
+            currentScale += (targetScale - currentScale) * SCALE_LERP;
+            particles.scale.set(currentScale, currentScale, currentScale);
+
+            // 摄像机平滑跟随
+            currentCameraX += (targetCameraX - currentCameraX) * CAMERA_LERP;
+            currentCameraY += (targetCameraY - currentCameraY) * CAMERA_LERP;
+            camera.position.x = currentCameraX;
+            camera.position.y = currentCameraY;
+            camera.lookAt(0, 0, 0);
+
+            // 粒子旋转（简化计算）
+            particles.rotation.y += rotationSpeed;
+            particles.rotation.x = Math.sin(time * 0.3) * 0.05;
+            particles.rotation.z = Math.cos(time * 0.4) * 0.08;
+
+            // 优化：减少数组访问
+            const pos = geometry.attributes.position.array;
+            const col = geometry.attributes.color.array;
+            
+            // 优化：使用 for 循环代替 forEach，减少函数调用
+            for(let i = 0; i < particleCount; i++) {
+                const i3 = i * 3;
+                
+                // 惯性移动（简化计算）
+                const dx = targetPositions[i3] - pos[i3];
+                const dy = targetPositions[i3 + 1] - pos[i3 + 1];
+                const dz = targetPositions[i3 + 2] - pos[i3 + 2];
+                
+                velocities[i3] += dx * VELOCITY_FACTOR;
+                velocities[i3 + 1] += dy * VELOCITY_FACTOR;
+                velocities[i3 + 2] += dz * VELOCITY_FACTOR;
+                
+                // 阻尼
+                velocities[i3] *= DAMPING;
+                velocities[i3 + 1] *= DAMPING;
+                velocities[i3 + 2] *= DAMPING;
+                
+                // 应用速度
+                pos[i3] += velocities[i3];
+                pos[i3 + 1] += velocities[i3 + 1];
+                pos[i3 + 2] += velocities[i3 + 2];
+                
+                // 优化：减少随机扰动频率
+                if (Math.random() > PERTURBATION_THRESHOLD) {
+                    const rand = Math.random() - 0.5;
+                    pos[i3] += rand * PERTURBATION_AMOUNT;
+                    pos[i3 + 1] += rand * PERTURBATION_AMOUNT;
+                    pos[i3 + 2] += rand * PERTURBATION_AMOUNT;
+                }
+                
+                // 优化：简化颜色脉动（仅更新 G 通道）
+                col[i3 + 1] = 0.8 + Math.sin(time * 2 + i * 0.01) * 0.1;
+            }
+            
+            geometry.attributes.position.needsUpdate = true;
+            geometry.attributes.color.needsUpdate = true;
+
+            renderer.render(scene, camera);
+        }
+
+        // ===== 4. MediaPipe Hands（优化版）=====
+        function onResults(results) {
+            if (results.multiHandLandmarks && results.multiHandLandmarks.length > 0) {
+                handIndicator.classList.add('active');
+                handStatusText.innerText = "已捕获";
+
+                let distance = 0;
+
+                if (results.multiHandLandmarks.length === 2) {
+                    controlModeText.innerText = "双手";
+                    controlModeText.style.color = "#ff00d4";
+
+                    const hand1Label = results.multiHandedness[0].label;
+                    let rightHand, leftHand;
+                    
+                    if (hand1Label === "Right") {
+                        leftHand = results.multiHandLandmarks[0];
+                        rightHand = results.multiHandLandmarks[1];
+                    } else {
+                        rightHand = results.multiHandLandmarks[0];
+                        leftHand = results.multiHandLandmarks[1];
+                    }
+
+                    // 右手控制缩放
+                    const rightThumb = rightHand[4];
+                    const rightPinky = rightHand[20];
+                    const dx = rightThumb.x - rightPinky.x;
+                    const dy = rightThumb.y - rightPinky.y;
+                    distance = Math.sqrt(dx * dx + dy * dy);
+                    targetScale = Math.max(0.3, Math.min(5.0, 0.4 + distance * 6.0));
+
+                    // 左手控制视角
+                    const leftPalm = leftHand[9];
+                    const normalizedX = (leftPalm.x - 0.5) * 2;
+                    const normalizedY = (0.5 - leftPalm.y) * 2;
+                    
+                    targetCameraX = normalizedX * cameraMovementSpeed;
+                    targetCameraY = normalizedY * cameraMovementSpeed;
+
+                } else {
+                    controlModeText.innerText = "单手";
+                    controlModeText.style.color = "#00ff88";
+
+                    const thumb = results.multiHandLandmarks[0][4];
+                    const pinky = results.multiHandLandmarks[0][20];
+                    const dx = thumb.x - pinky.x;
+                    const dy = thumb.y - pinky.y;
+                    distance = Math.sqrt(dx * dx + dy * dy);
+                    targetScale = Math.max(0.3, Math.min(5.0, 0.4 + distance * 6.0));
+                }
+
+                distVal.innerText = distance.toFixed(3);
+                scaleVal.innerText = targetScale.toFixed(2) + 'x';
+
+            } else {
+                handIndicator.classList.remove('active');
+                handStatusText.innerText = "未检测";
+                controlModeText.innerText = "待机";
+                controlModeText.style.color = "#888";
+                targetScale = 1.0;
+            }
+        }
+
+        const hands = new Hands({locateFile: (file) => {
+            return `https://cdn.jsdelivr.net/npm/@mediapipe/hands/${file}`;
+        }});
+
+        hands.setOptions({
+            maxNumHands: 2,
+            modelComplexity: 0, // 优化：使用最轻量级模型
+            minDetectionConfidence: 0.5, // 优化：降低阈值，提升响应速度
+            minTrackingConfidence: 0.5
+        });
+
+        hands.onResults(onResults);
+
+        const cameraUtils = new Camera(videoElement, {
+            onFrame: async () => {
+                await hands.send({image: videoElement});
+            },
+            width: 320,
+            height: 240
+        });
+
+        // ===== 5. 事件监听 =====
+        document.getElementById('shape-selector').addEventListener('change', (e) => {
+            updateShape(e.target.value);
+        });
+
+        const colorPicker = document.getElementById('color-picker');
+        const colorText = document.getElementById('color-text');
+        
+        colorPicker.addEventListener('input', (e) => {
+            const hex = e.target.value;
+            const r = parseInt(hex.substr(1, 2), 16) / 255;
+            const g = parseInt(hex.substr(3, 2), 16) / 255;
+            const b = parseInt(hex.substr(5, 2), 16) / 255;
+            
+            const col = geometry.attributes.color.array;
+            for(let i = 0; i < particleCount; i++) {
+                const i3 = i * 3;
+                col[i3] = r;
+                col[i3 + 1] = g;
+                col[i3 + 2] = b;
+            }
+            geometry.attributes.color.needsUpdate = true;
+            colorText.innerText = hex.toUpperCase();
+        });
+
+        const bgColorPicker = document.getElementById('bg-color-picker');
+        const bgColorText = document.getElementById('bg-color-text');
+        
+        bgColorPicker.addEventListener('input', (e) => {
+            const hex = e.target.value;
+            const color1 = new THREE.Color(hex);
+            const color2 = color1.clone().offsetHSL(0, 0, 0.15);
+            
+            document.body.style.background = `linear-gradient(135deg, ${color1.getStyle()} 0%, ${color2.getStyle()} 100%)`;
+            
+            if (scene && scene.fog) {
+                scene.fog.color.copy(color1);
+            }
+            
+            if (renderer) {
+                renderer.setClearColor(0x000000, 0);
+            }
+            
+            bgColorText.innerText = hex.toUpperCase();
+        });
+
+        document.querySelectorAll('.preset-btn').forEach(btn => {
+            btn.addEventListener('click', (e) => {
+                const color = e.currentTarget.getAttribute('data-color');
+                if (color) {
+                    bgColorPicker.value = color;
+                    bgColorPicker.dispatchEvent(new Event('input'));
+                }
+            });
+        });
+
+        document.getElementById('reset-camera-btn').addEventListener('click', () => {
+            targetCameraX = 0;
+            targetCameraY = 0;
+            camera.position.z = cameraDefaultZ;
+            
+            const btn = document.getElementById('reset-camera-btn');
+            const originalText = btn.innerText;
+            btn.innerText = "✅ 已回正";
+            btn.style.background = "linear-gradient(135deg, rgba(0, 255, 136, 0.4), rgba(0, 210, 255, 0.4))";
+            
+            setTimeout(() => {
+                btn.innerText = originalText;
+                btn.style.background = "linear-gradient(135deg, rgba(0, 210, 255, 0.2), rgba(58, 123, 213, 0.2))";
+            }, 1000);
+        });
+
+        // ===== 6. 启动程序 =====
+        initThreeJS();
+        cameraUtils.start()
+            .then(() => {
+                loadingOverlay.style.opacity = '0';
+                setTimeout(() => { loadingOverlay.style.display = 'none'; }, 600);
+            })
+            .catch(err => {
+                console.error(err);
+                loadingOverlay.innerHTML = '<div style="color:#ff4444;font-size:18px;">⚠️ 无法启动摄像头<br><span style="font-size:14px;color:#aaa;">请检查浏览器权限设置</span></div>';
+            });
+
+    </script>
+</body>
+</html>
